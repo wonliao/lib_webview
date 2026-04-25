@@ -67,6 +67,7 @@ bool Window::createWebView(QWidget *parent, const WindowConfig &config) {
 		.dataProtocolOverride = config.dataProtocolOverride.toStdString(),
 		.userDataPath = config.storageId.path.toStdString(),
 		.userDataToken = config.storageId.token.toStdString(),
+		.disableFraudulentWebsiteWarning = config.disableFraudulentWebsiteWarning,
 		.debug = OptionWebviewDebugEnabled.value(),
 	});
 	return (_webview != nullptr);

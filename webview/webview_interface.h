@@ -124,6 +124,7 @@ struct Config {
 	std::string dataProtocolOverride;
 	std::string userDataPath;
 	std::string userDataToken;
+	bool disableFraudulentWebsiteWarning = false;
 	bool debug = false;
 };
 

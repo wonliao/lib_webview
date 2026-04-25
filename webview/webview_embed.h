@@ -36,6 +36,7 @@ struct WindowConfig {
 	QColor opaqueBg;
 	StorageId storageId;
 	QString dataProtocolOverride;
+	bool disableFraudulentWebsiteWarning = false;
 };
 
 class Window final {

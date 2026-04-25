@@ -61,6 +61,7 @@ using TaskPointer = id<WKURLSchemeTask>;
 - (void) observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context;
 - (void) webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation;
 - (void) webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error;
+- (void) webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error;
 - (nullable WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)navigationAction windowFeatures:(WKWindowFeatures *)windowFeatures;
 - (void) webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> * _Nullable URLs))completionHandler;
 - (void) webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler;
@@ -111,6 +112,14 @@ using TaskPointer = id<WKURLSchemeTask>;
 	WKFrameInfo *target = [navigationAction targetFrame];
 	const auto newWindow = !target;
 	const auto url = [string UTF8String];
+	if (std::string(url).find("airi-stage/") != std::string::npos
+		|| std::string(url).find("Frieren.vrm") != std::string::npos
+		|| std::string(url).find("desktop-app-resource://domain/") != std::string::npos) {
+		DEBUG_LOG(("AIRI WKWebView navigation: url=%1 newWindow=%2 mainFrame=%3")
+			.arg(QString::fromUtf8(url))
+			.arg(newWindow ? 1 : 0)
+			.arg((target && [target isMainFrame]) ? 1 : 0));
+	}
 	if (newWindow) {
 		if (_navigationStartHandler && _navigationStartHandler(url, true)) {
 			QDesktopServices::openUrl(QString::fromUtf8(url));
@@ -137,6 +146,16 @@ using TaskPointer = id<WKURLSchemeTask>;
 }
 
 - (void) webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+	NSString *string = [[webView URL] absoluteString];
+	if (string) {
+		const auto url = [string UTF8String];
+		if (std::string(url).find("airi-stage/") != std::string::npos
+			|| std::string(url).find("Frieren.vrm") != std::string::npos
+			|| std::string(url).find("desktop-app-resource://domain/") != std::string::npos) {
+			DEBUG_LOG(("AIRI WKWebView finished: url=%1")
+				.arg(QString::fromUtf8(url)));
+		}
+	}
 	if (_navigationDoneHandler) {
 		_navigationDoneHandler(true);
 	}
@@ -146,6 +165,23 @@ using TaskPointer = id<WKURLSchemeTask>;
 }
 
 - (void) webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+	NSString *string = [[webView URL] absoluteString];
+	DEBUG_LOG(("AIRI WKWebView failed navigation: url=%1 error=%2")
+		.arg(string ? QString::fromUtf8([string UTF8String]) : QString())
+		.arg(QString::fromUtf8([[[error localizedDescription] ?: @"" description] UTF8String])));
+	if (_navigationDoneHandler) {
+		_navigationDoneHandler(false);
+	}
+	if (_updateStates) {
+		_updateStates();
+	}
+}
+
+- (void) webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+	NSString *string = [[webView URL] absoluteString];
+	DEBUG_LOG(("AIRI WKWebView failed provisional navigation: url=%1 error=%2")
+		.arg(string ? QString::fromUtf8([string UTF8String]) : QString())
+		.arg(QString::fromUtf8([[[error localizedDescription] ?: @"" description] UTF8String])));
 	if (_navigationDoneHandler) {
 		_navigationDoneHandler(false);
 	}
@@ -458,6 +494,10 @@ Instance::Instance(Config config) {
 	if (config.debug) {
 		[configuration.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
 	}
+	if (@available(macOS 10.15, *)) {
+		configuration.preferences.fraudulentWebsiteWarningEnabled
+			= config.disableFraudulentWebsiteWarning ? NO : YES;
+	}
 	const auto updateStates = [=] {
 		updateHistoryStates();
 	};
@@ -466,9 +506,10 @@ Instance::Instance(Config config) {
 	[configuration setURLSchemeHandler:_handler forURLScheme:stdToNS(_dataProtocol)];
 	if (@available(macOS 14, *)) {
 		if (config.userDataToken != LegacyStorageIdToken().toStdString()) {
-			NSUUID *uuid = UuidFromToken(config.userDataToken);
-			[configuration setWebsiteDataStore:[WKWebsiteDataStore dataStoreForIdentifier:uuid]];
-			[uuid release];
+			if (NSUUID *uuid = UuidFromToken(config.userDataToken)) {
+				[configuration setWebsiteDataStore:[WKWebsiteDataStore dataStoreForIdentifier:uuid]];
+				[uuid release];
+			}
 		}
 	}
 	_webview = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
